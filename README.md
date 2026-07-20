@@ -1,36 +1,179 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Bastion
 
-## Getting Started
+Fortified file delivery. Secure, fast, and fully audited CDN for your assets.
 
-First, run the development server:
+Upload files, protect them with per-file access rules, and track every request with full audit logs. Self-hosted on your infrastructure.
+
+## Features
+
+- **File upload & delivery** — Upload files through a dashboard or API. Get a CDN URL for each file.
+- **Per-file access rules** — Control who can access each file: allowed/blocked domains, IPs, user agents, referer checks, hotlink protection.
+- **Security-first uploads** — Extension validation, MIME type detection, magic byte scanning, SHA-256 hashing. No executables, scripts, or archives allowed.
+- **Rate limiting** — Per-user and per-file rate limits with configurable windows.
+- **Full audit trail** — Every file access, upload, delete, and config change is logged with trace IDs, actor info, and timing.
+- **Analytics** — Download counts, bandwidth usage, request patterns over time.
+- **JWT authentication** — Register, login, API key auth. Session management via httpOnly cookies.
+- **Admin panel** — User management, system stats, quota configuration.
+- **Dark & light themes** — Deep black dark theme and eye-safe white light theme, system-aware.
+- **REST API** — Full API for programmatic access. Upload, list, update, delete files.
+
+## Tech Stack
+
+| Layer | Choice |
+|---|---|
+| Framework | Next.js 16 (App Router, Turbopack) |
+| Language | TypeScript (strict mode) |
+| Database | MongoDB via Mongoose 9 |
+| UI | Tailwind CSS v4, shadcn/ui, base-ui |
+| Auth | jose (JWT), bcryptjs |
+| Forms/Validation | Zod |
+| Charts | Recharts |
+| Storage | Local filesystem (sharded by subdirectory) |
+
+## Prerequisites
+
+- **Node.js 22+** — required for production builds (Bun's `node:v8` module is incomplete)
+- **Bun 1.2+** — for development and package management
+- **MongoDB** — any MongoDB instance (Atlas, local, Docker)
+
+## Quick Start
 
 ```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
+# Clone and install
+git clone <repo-url>
+cd bastion
+bun install
+
+# Set up environment
+cp .env.example .env.local
+# Edit .env.local with your MONGODB_URI and JWT_SECRET
+
+# Start development
 bun dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Open [http://localhost:3000](http://localhost:3000). Register an account to get started.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+### Production build
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+```bash
+# Build requires Node.js (Bun can't build due to mongoose's node:v8 dependency)
+npx next build
+bun start
+```
 
-## Learn More
+## Environment Variables
 
-To learn more about Next.js, take a look at the following resources:
+| Variable | Required | Default | Description |
+|---|---|---|---|
+| `MONGODB_URI` | Yes | — | MongoDB connection string |
+| `JWT_SECRET` | Yes | — | JWT signing secret (min 32 chars) |
+| `NEXT_PUBLIC_BASTION_URL` | No | `http://localhost:3000` | Public URL for CDN links |
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+## Project Structure
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+```
+src/
+├── app/
+│   ├── (auth)/           # Login, register pages
+│   ├── (dashboard)/      # Dashboard layout + pages
+│   │   ├── admin/        # Admin panel
+│   │   ├── analytics/    # Usage analytics
+│   │   ├── files/        # File listing & detail
+│   │   ├── logs/         # Audit log viewer
+│   │   ├── settings/     # User settings
+│   │   └── upload/       # File upload
+│   ├── api/              # REST API routes
+│   │   ├── admin/        # Admin API
+│   │   ├── analytics/    # Analytics API
+│   │   ├── auth/         # Auth API
+│   │   ├── cdn/          # CDN delivery API
+│   │   ├── files/        # File management API
+│   │   ├── logs/         # Audit log API
+│   │   └── upload/       # Upload API
+│   ├── cdn/              # CDN public endpoint
+│   ├── layout.tsx        # Root layout
+│   └── page.tsx          # Landing page
+├── components/
+│   ├── dashboard/        # Dashboard components
+│   ├── landing/          # Landing page components
+│   ├── ui/               # shadcn/ui components
+│   └── theme-toggle.tsx  # Theme switcher
+└── lib/
+    ├── models/           # Mongoose models
+    ├── types.ts          # Shared TypeScript types
+    ├── constants.ts      # Config, limits, error codes
+    ├── db.ts             # Database operations
+    ├── auth.ts           # JWT & session helpers
+    ├── audit.ts          # Audit logging
+    ├── security.ts       # File validation
+    ├── storage.ts        # Filesystem storage
+    ├── rate-limit.ts     # Rate limiter
+    └── mongodb.ts        # MongoDB connection
+```
 
-## Deploy on Vercel
+## API Overview
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+All API routes return `ApiResponse<T>` format:
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+```json
+{
+  "success": true,
+  "data": { ... }
+}
+```
+
+Errors include a machine-readable `code` and human-readable `message`:
+
+```json
+{
+  "success": false,
+  "error": {
+    "code": "FILE_TOO_LARGE",
+    "message": "File exceeds the maximum allowed size of 10MB"
+  }
+}
+```
+
+### Key endpoints
+
+| Method | Path | Description |
+|---|---|---|
+| `POST` | `/api/auth/register` | Register a new user |
+| `POST` | `/api/auth/login` | Login |
+| `GET` | `/api/auth/me` | Current session |
+| `GET` | `/api/files` | List user's files (paginated) |
+| `POST` | `/api/upload` | Upload a file |
+| `GET` | `/api/cdn/:fileId` | Serve a file (public CDN) |
+| `GET` | `/api/analytics` | Usage analytics |
+| `GET` | `/api/logs` | Audit logs (paginated, filterable) |
+| `GET` | `/api/admin/stats` | Admin system stats |
+| `GET` | `/api/admin/users` | Admin list users |
+
+## Local CI
+
+```bash
+bun run ci
+```
+
+Runs TypeScript check and production build. Skips build on Bun (uses Node.js via `npx`).
+
+## CI/CD
+
+GitHub Actions runs on every push/PR to `main`:
+1. **Type Check** — `tsc --noEmit` via Bun
+2. **Build** — `next build` via Node.js
+
+To disable CI, set `enabled: false` in `.github/ci-config.yml`.
+
+## Deployment
+
+The recommended platform is **Vercel**:
+- Auto-detects Next.js
+- Install command: `bun install`
+- Build command: `next build`
+- Set `MONGODB_URI` and `JWT_SECRET` in project environment variables
+
+## License
+
+MIT — see [LICENSE](LICENSE).

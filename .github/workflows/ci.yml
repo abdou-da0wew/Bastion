@@ -1,0 +1,84 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  NODE_VERSION: "22"
+  BUN_VERSION: "1.2"
+
+jobs:
+  check-config:
+    name: Check CI Config
+    runs-on: ubuntu-latest
+    outputs:
+      enabled: ${{ steps.read.outputs.enabled }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: read
+        run: |
+          enabled=true
+          if [ -f .github/ci-config.yml ]; then
+            val=$(grep -E '^enabled:' .github/ci-config.yml | sed 's/.*: *//' | tr -d ' ')
+            [ "$val" = "false" ] && enabled=false
+          fi
+          echo "enabled=$enabled" >> "$GITHUB_OUTPUT"
+
+  typecheck:
+    name: Type Check
+    needs: check-config
+    if: needs.check-config.outputs.enabled == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
+      - name: Cache node_modules
+        id: bun-cache
+        uses: actions/cache@v4
+        with:
+          path: node_modules
+          key: bun-${{ hashFiles('bun.lock') }}
+          restore-keys: bun-
+      - name: Install dependencies
+        if: steps.bun-cache.outputs.cache-hit != 'true'
+        run: bun install --frozen-lockfile
+      - name: TypeScript check
+        run: bunx tsc --noEmit
+
+  build:
+    name: Production Build
+    needs: [check-config, typecheck]
+    if: needs.check-config.outputs.enabled == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - name: Cache node_modules
+        id: bun-cache
+        uses: actions/cache@v4
+        with:
+          path: node_modules
+          key: bun-${{ hashFiles('bun.lock') }}
+          restore-keys: bun-
+      - name: Install dependencies
+        if: steps.bun-cache.outputs.cache-hit != 'true'
+        run: bun install --frozen-lockfile
+      - name: Build with Node.js
+        run: npx next build
+        env:
+          MONGODB_URI: mongodb://localhost:27017/bastion
+          JWT_SECRET: ci-build-secret-not-for-production

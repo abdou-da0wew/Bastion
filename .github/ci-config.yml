@@ -1,0 +1,3 @@
+# Toggle CI on GitHub Actions
+# Set enabled: false to skip all CI runs on push/PR
+enabled: true
